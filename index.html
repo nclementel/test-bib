@@ -78,8 +78,9 @@ button:focus-visible{outline:3px solid var(--accent); outline-offset:2px}
 .text p{margin:0 0 .75em; overflow-wrap:anywhere}
 .time{display:block; font-size:max(15px, calc(var(--fs) * .42)); color:var(--muted); margin-bottom:.15em; letter-spacing:.02em}
 #partial{color:var(--muted)}
-.vs{margin:.35em 0 0; padding:.1em 0 .1em .7em; border-left:5px solid var(--accent); font-size:.82em; line-height:1.4}
-.vs b{color:var(--accent)}
+.vs{margin:.35em 0 0; padding-left:.7em; border-left:5px solid var(--accent); font-size:.82em; line-height:1.4}
+.vs summary{cursor:pointer; color:var(--accent); font-weight:700; padding:.3em 0; min-height:48px}
+.vt{padding-bottom:.4em}
 .empty{color:var(--muted); font-size:clamp(20px,3vw,28px); line-height:1.5}
 #jump{
   position:fixed; right:clamp(12px,3vw,28px);
@@ -128,7 +129,7 @@ dialog .row{display:flex; justify-content:flex-end; margin-top:12px}
 <button id="jump" hidden>Vai all’ultima frase</button>
 <dialog id="fixDlg">
   <p><button class="tool" id="styleBtn"></button> <button class="tool" id="versBtn"></button></p>
-  <p>I riferimenti detti a voce, come «Giovanni tre sedici», vengono scritti in ordine («Giovanni 3,16») e il versetto compare sotto la frase (Riveduta 1927, pubblico dominio). Qui sotto puoi aggiungere le tue correzioni, una per riga, nel formato <b>sbagliato = giusto</b>.</p>
+  <p>I riferimenti detti a voce, come «Giovanni tre sedici», vengono scritti in ordine («Giovanni 3,16») e sotto la frase compare il riferimento: toccalo per leggere il versetto (Riveduta 1927, pubblico dominio). Qui sotto puoi aggiungere le tue correzioni, una per riga, nel formato <b>sbagliato = giusto</b>.</p>
   <textarea id="dictArea" style="height:28vh" placeholder="es. coelet = Qoelet" spellcheck="false"></textarea>
   <div class="row" style="gap:8px"><button class="tool" id="fixApply">Applica</button><button class="tool" id="fixClose">Chiudi</button></div>
 </dialog>
@@ -323,12 +324,16 @@ Ap|Apocalisse`;
     });
     return res;
   }
+  const openV = new Set();
   function renderVerses(node, p){
     node.querySelectorAll('.vs').forEach(x => x.remove());
     versesFor(p).forEach(v => {
-      const d = document.createElement('div'); d.className = 'vs';
-      const b = document.createElement('b'); b.textContent = v.label;
-      d.append(b, document.createTextNode(' ' + v.text));
+      const k = p.start + '|' + v.label;
+      const d = document.createElement('details'); d.className = 'vs'; d.open = openV.has(k);
+      d.addEventListener('toggle', () => { if (d.open) openV.add(k); else openV.delete(k); });
+      const sm = document.createElement('summary'); sm.textContent = v.label;
+      const t = document.createElement('div'); t.className = 'vt'; t.textContent = v.text;
+      d.append(sm, t);
       node.appendChild(d);
     });
   }
