@@ -264,7 +264,7 @@ Ap|Apocalisse`;
     return m ? (m[1] ? 100 : 0) + (m[2] ? TE[m[2]] : 0) + (m[3] ? UN[m[3]] : 0) : null;
   }
   const NW = '(?=[\\p{L}\\d])(?:\\d{1,3}|(?:cento)?(?:' + Object.keys(TE).sort((a, b) => b.length - a.length).join('|') + ')?(?:' + Object.keys(UN).sort((a, b) => b.length - a.length).join('|') + ')?)(?![\\p{L}\\d])';
-  const REF = new RegExp('(?<![\\p{L}\\d])(?:(1|2|3|primo|prima|secondo|seconda|terzo|terza)\\s+(?:(?:lettera|libro)\\s+(?:(?:di|ai|agli|ad|a|dei|del|della)\\s+)?)?(' + alt(NUMB) + ')|(' + alt(PLAIN) + '))\\s+(capitolo\\s+)?(' + NW + ')(?:(?:[,:.]\\s?|\\s*[,:]\\s*|\\s+(?:versetto|versetti|verso)\\s+|\\s+)(' + NW + ')(?:(?:\\s*[-–]\\s*|\\s+al\\s+|\\s+a\\s+)(' + NW + '))?)?', 'giu');
+  const REF = new RegExp('(?<![\\p{L}\\d])(?:(1|2|3|primo|prima|secondo|seconda|terzo|terza)\\s+(?:(?:lettera|libro)\\s+(?:(?:di|ai|agli|ad|a|dei|del|della)\\s+)?)?(' + alt(NUMB) + ')|(' + alt(PLAIN) + '))\\s+(capitolo\\s+)?(' + NW + ')(?:(?:[,:.]\\s?|\\s*[,:]\\s*|\\s+(?:(?:dal|da)\\s+)?(?:(?:versetto|versetti|verso)\\s+(?:(?:dal|da)\\s+)?)?)(' + NW + ')(?:(?:\\s*[-–]\\s*|\\s+(?:fino\\s+)?(?:al|a)\\s+(?:versetto\\s+)?|(?<=versetti\\s+(?:(?:dal|da)\\s+)?[\\p{L}\\d]+)\\s+)(' + NW + '))?)?', 'giu');
   function fmtRef(e, o, c, v, v2){
     const nm = state.abbr ? (o || '') + e.ab : (o ? o + ' ' : '') + e.full;
     return nm + ' ' + c + (v != null ? ',' + v : '') + (v2 != null ? '-' + v2 : '');
@@ -316,7 +316,7 @@ Ap|Apocalisse`;
       const label = fmtRef(r.e, r.o, r.c, r.v, r.v2);
       if (seen[label]) return;
       seen[label] = 1;
-      const last = Math.min(r.v2 != null && r.v2 >= r.v ? r.v2 : r.v, r.v + 9, ch.length);
+      const last = Math.min(r.v2 != null && r.v2 >= r.v ? r.v2 : r.v, r.v + 19, ch.length);
       const parts = [];
       for (let i = r.v; i <= last; i++) if (ch[i - 1]) parts.push(last > r.v ? i + ' ' + ch[i - 1] : ch[i - 1]);
       if (parts.length) res.push({ label, text: parts.join(' ') + (r.v2 != null && r.v2 > last ? ' …' : '') });
