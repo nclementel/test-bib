@@ -78,6 +78,8 @@ button:focus-visible{outline:3px solid var(--accent); outline-offset:2px}
 .text p{margin:0 0 .75em; overflow-wrap:anywhere}
 .time{display:block; font-size:max(15px, calc(var(--fs) * .42)); color:var(--muted); margin-bottom:.15em; letter-spacing:.02em}
 #partial{color:var(--muted)}
+.vs{margin:.35em 0 0; padding:.1em 0 .1em .7em; border-left:5px solid var(--accent); font-size:.82em; line-height:1.4}
+.vs b{color:var(--accent)}
 .empty{color:var(--muted); font-size:clamp(20px,3vw,28px); line-height:1.5}
 #jump{
   position:fixed; right:clamp(12px,3vw,28px);
@@ -125,8 +127,8 @@ dialog .row{display:flex; justify-content:flex-end; margin-top:12px}
 </main>
 <button id="jump" hidden>Vai all’ultima frase</button>
 <dialog id="fixDlg">
-  <p><button class="tool" id="styleBtn"></button></p>
-  <p>I riferimenti detti a voce, come «Giovanni tre sedici», vengono scritti in ordine: «Giovanni 3,16». Qui sotto puoi aggiungere le tue correzioni, una per riga, nel formato <b>sbagliato = giusto</b>.</p>
+  <p><button class="tool" id="styleBtn"></button> <button class="tool" id="versBtn"></button></p>
+  <p>I riferimenti detti a voce, come «Giovanni tre sedici», vengono scritti in ordine («Giovanni 3,16») e il versetto compare sotto la frase (Riveduta 1927, pubblico dominio). Qui sotto puoi aggiungere le tue correzioni, una per riga, nel formato <b>sbagliato = giusto</b>.</p>
   <textarea id="dictArea" style="height:28vh" placeholder="es. coelet = Qoelet" spellcheck="false"></textarea>
   <div class="row" style="gap:8px"><button class="tool" id="fixApply">Applica</button><button class="tool" id="fixClose">Chiudi</button></div>
 </dialog>
@@ -145,13 +147,13 @@ dialog .row{display:flex; justify-content:flex-end; margin-top:12px}
   };
   const KEY = 'sottotitoli-v1';
   const PARA_GAP = 6000;
-  const state = { paras: [], fs: 36, theme: null, abbr: false, dict: '' };
-  let lastFinalAt = 0, engine = null, downloads = null, want = false, following = true;
+  const state = { paras: [], fs: 36, theme: null, abbr: false, dict: '', showV: true };
+  let lastFinalAt = 0, engine = null, want = false, following = true;
 
   const MSG = {
     time_limit: 'L’ascolto si è fermato dopo 60 minuti. Tocca «Riprendi» per continuare.',
     hidden: 'L’ascolto si è fermato perché la pagina è stata nascosta. Tocca «Riprendi».',
-    not_granted: 'Il microfono non è consentito. Abilitalo nelle autorizzazioni della pagina e del browser, poi tocca «Riprendi».',
+    not_granted: 'Il microfono non è consentito. Tocca l’icona accanto all’indirizzo, consenti il microfono, ricarica la pagina e tocca «Riprendi».',
     dismissed: 'Serve il permesso per usare il microfono. Tocca «Riprendi» per richiederlo di nuovo.',
     unavailable: 'La trascrizione in italiano non è disponibile in questa pagina. Prova ad aprirla in Chrome.',
     rate_limited: 'Il servizio di trascrizione è occupato. Attendi qualche secondo e tocca «Riprendi».',
@@ -169,13 +171,14 @@ dialog .row{display:flex; justify-content:flex-end; margin-top:12px}
         if (s.theme === 'dark' || s.theme === 'light') state.theme = s.theme;
         if (typeof s.abbr === 'boolean') state.abbr = s.abbr;
         if (typeof s.dict === 'string') state.dict = s.dict;
+        if (typeof s.showV === 'boolean') state.showV = s.showV;
       }
     }catch(e){}
   }
   let saveTimer;
   function save(){
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => { try{ localStorage.setItem(KEY, JSON.stringify(state)); }catch(e){} }, 400);
+    saveTimer = setTimeout(() => { try{ localStorage.setItem(KEY, JSON.stringify(state, (k, v) => k === 'refs' ? undefined : v)); }catch(e){} }, 400);
   }
 
   // ---------- correzioni ----------
@@ -266,7 +269,7 @@ Ap|Apocalisse`;
     const nm = state.abbr ? (o || '') + e.ab : (o ? o + ' ' : '') + e.full;
     return nm + ' ' + c + (v != null ? ',' + v : '') + (v2 != null ? '-' + v2 : '');
   }
-  function fixRefs(t){
+  function fixRefs(t, out){
     return t.replace(REF, (m, ord, nn, pn, kw, c, v, v2) => {
       const key = (nn || pn).toLowerCase().replace(/\s+/g, ' ');
       let e = nn ? NUMB[key] : PLAIN[key];
@@ -278,6 +281,7 @@ Ap|Apocalisse`;
       // «secondo Giovanni 3,16» = «secondo il Vangelo di Giovanni», non la 2ª lettera
       if (nn && e.ab === 'Gv' && /^(secondo|seconda|terzo|terza)$/i.test(ord) && cn > 1){ prefix = ord + ' '; e = PLAIN.giovanni; o = 0; }
       if (vn == null && !kw && !/^\d+$/.test(c) && e.ab !== 'Sal') return m;
+      if (out) out.push({ e, o, c: cn, v: vn, v2: v2n });
       return prefix + fmtRef(e, o, cn, vn, v2n);
     });
   }
@@ -297,7 +301,46 @@ Ap|Apocalisse`;
     });
     return t;
   }
-  const fix = t => fixProper(fixRefs(fixDict(t)));
+  const fix = (t, out) => fixProper(fixRefs(fixDict(t), out));
+  function refresh(p){ if (!p.raw) p.raw = p.text; p.refs = []; p.text = fix(p.raw, p.refs); }
+
+  // ---------- testo biblico (Riveduta 1927, pubblico dominio) ----------
+  let BIB = null;
+  function versesFor(p){
+    const seen = {}, res = [];
+    if (!BIB || !state.showV) return res;
+    (p.refs || []).forEach(r => {
+      if (r.v == null) return;
+      const ch = BIB[(r.o || '') + r.e.ab] && BIB[(r.o || '') + r.e.ab][r.c - 1];
+      if (!ch) return;
+      const label = fmtRef(r.e, r.o, r.c, r.v, r.v2);
+      if (seen[label]) return;
+      seen[label] = 1;
+      const last = Math.min(r.v2 != null && r.v2 >= r.v ? r.v2 : r.v, r.v + 9, ch.length);
+      const parts = [];
+      for (let i = r.v; i <= last; i++) if (ch[i - 1]) parts.push(last > r.v ? i + ' ' + ch[i - 1] : ch[i - 1]);
+      if (parts.length) res.push({ label, text: parts.join(' ') + (r.v2 != null && r.v2 > last ? ' …' : '') });
+    });
+    return res;
+  }
+  function renderVerses(node, p){
+    node.querySelectorAll('.vs').forEach(x => x.remove());
+    versesFor(p).forEach(v => {
+      const d = document.createElement('div'); d.className = 'vs';
+      const b = document.createElement('b'); b.textContent = v.label;
+      d.append(b, document.createTextNode(' ' + v.text));
+      node.appendChild(d);
+    });
+  }
+  async function loadBible(){
+    try{
+      const r = await fetch('riveduta1927.json');
+      if (!r.ok) throw 0;
+      BIB = await r.json();
+      renderAll();
+    }catch(e){ BIB = null; }
+  }
+
 
   // ---------- testo ----------
   const fmtTime = ms => new Date(ms).toLocaleTimeString('it-IT', {hour:'2-digit', minute:'2-digit'});
@@ -306,6 +349,7 @@ Ap|Apocalisse`;
     const t = document.createElement('span'); t.className = 'time'; t.textContent = fmtTime(p.start);
     const b = document.createElement('span'); b.className = 'body'; b.textContent = p.text.trim();
     node.append(t, b);
+    renderVerses(node, p);
     return node;
   }
   function renderAll(){
@@ -322,13 +366,14 @@ Ap|Apocalisse`;
     if (!last || now - lastFinalAt > PARA_GAP){
       const raw = text.trim();
       const p = { start: now, raw: raw.charAt(0).toUpperCase() + raw.slice(1) };
-      p.text = fix(p.raw);
+      refresh(p);
       state.paras.push(p);
       el.lines.appendChild(paraNode(p));
     } else {
       last.raw = ((last.raw || last.text) + (/^\s/.test(text) ? '' : ' ') + text).replace(/\s+/g, ' ');
-      last.text = fix(last.raw);
+      refresh(last);
       el.lines.lastElementChild.querySelector('.body').textContent = last.text.trim();
+      renderVerses(el.lines.lastElementChild, last);
     }
     lastFinalAt = now;
     el.empty.hidden = true;
@@ -374,22 +419,6 @@ Ap|Apocalisse`;
   async function requestWake(){ try{ if ('wakeLock' in navigator) wake = await navigator.wakeLock.request('screen'); }catch(e){} }
   function releaseWake(){ try{ if (wake) wake.release(); }catch(e){} wake = null; }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && want) requestWake(); });
-
-  // ---------- motore 1: dettatura di claude.ai ----------
-  function makeDictation(d){
-    d.onPartial(({text}) => showPartial(text));
-    d.onFinal(({text}) => addFinal(text));
-    d.onState(({state: s, reason}) => {
-      if (s === 'listening'){ setStatus('live', 'In ascolto'); notice(''); }
-      else if (s === 'starting'){ setStatus('wait', 'Avvio…'); }
-      else if (s === 'finishing'){ setStatus('wait', 'Ultime parole…'); }
-      else if (s === 'idle'){ stoppedBy(reason); }
-    });
-    return {
-      start(){ return d.start({ language: 'it' }); },
-      stop(){ return d.stop(); }
-    };
-  }
 
   // ---------- motore 2: riconoscimento vocale di Chrome ----------
   function makeWebSpeech(SR){
@@ -462,7 +491,7 @@ Ap|Apocalisse`;
   function transcript(){
     const d = new Date(state.paras[0] ? state.paras[0].start : Date.now());
     const head = 'Trascrizione del ' + d.toLocaleDateString('it-IT', {day:'numeric', month:'long', year:'numeric'});
-    return head + '\n\n' + state.paras.map(p => '[' + fmtTime(p.start) + '] ' + p.text.trim()).join('\n\n') + '\n';
+    return head + '\n\n' + state.paras.map(p => '[' + fmtTime(p.start) + '] ' + p.text.trim() + versesFor(p).map(v => '\n    ' + v.label + ' (Riveduta 1927): ' + v.text).join('')).join('\n\n') + '\n';
   }
   function showCopy(text){
     $('#copyArea').value = text;
@@ -476,20 +505,22 @@ Ap|Apocalisse`;
     const text = transcript();
     const d = new Date(), pad = n => String(n).padStart(2, '0');
     const name = 'trascrizione-' + d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate()) + '.txt';
-    if (downloads){
-      downloads.save({ filename: name, data: text }).catch(err => {
-        if (!err || err.code !== 'declined') showCopy(text);
-      });
-    } else {
-      showCopy(text);
-    }
+    try{
+      const url = URL.createObjectURL(new Blob([text], {type:'text/plain;charset=utf-8'}));
+      const a = document.createElement('a'); a.href = url; a.download = name;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+    }catch(e){ showCopy(text); }
   });
 
   function refixAll(){
-    state.paras.forEach(p => { if (!p.raw) p.raw = p.text; p.text = fix(p.raw); });
+    state.paras.forEach(refresh);
     save(); renderAll();
   }
-  function styleLabel(){
+  function versLabel(){
+    $('#versBtn').textContent = 'Versetti: ' + (state.showV ? 'mostrati' : 'nascosti') + (BIB ? '' : ' (testo non caricato)');
+  }
+  function styleLabel(){ versLabel();
     $('#styleBtn').textContent = 'Riferimenti: ' + (state.abbr ? 'abbreviati (Gv 3,16)' : 'estesi (Giovanni 3,16)') + ' · tocca per cambiare';
   }
   const fixDlg = $('#fixDlg');
@@ -498,6 +529,7 @@ Ap|Apocalisse`;
     $('#dictArea').value = state.dict || ''; styleLabel();
     if (fixDlg.showModal) fixDlg.showModal(); else fixDlg.setAttribute('open', '');
   });
+  $('#versBtn').addEventListener('click', () => { state.showV = !state.showV; versLabel(); save(); renderAll(); });
   $('#styleBtn').addEventListener('click', () => { state.abbr = !state.abbr; styleLabel(); refixAll(); });
   $('#fixApply').addEventListener('click', () => { state.dict = $('#dictArea').value; refixAll(); closeFix(); });
   $('#fixClose').addEventListener('click', closeFix);
@@ -515,36 +547,16 @@ Ap|Apocalisse`;
   });
 
   // ---------- avvio ----------
-  async function waitForClaude(ms){
-    const t0 = Date.now();
-    while (!(window.claude && window.claude.use) && Date.now() - t0 < ms) await new Promise(r => setTimeout(r, 100));
-    return window.claude && window.claude.use ? window.claude : null;
-  }
-
-  async function init(){
-    load(); applyFs(); applyTheme(); renderAll(); updateToggle();
-    const forceGoogle = location.hash === '#google';
-    const claude = await waitForClaude(1500);
-    let d = null, label = '';
-    if (claude){
-      if (!forceGoogle){ try { d = await claude.use('dictation'); } catch(e){} }
-      claude.use('downloads').then(x => { downloads = x; }).catch(() => {});
-    }
-    if (d){ engine = makeDictation(d); label = 'Claude'; }
-    else {
-      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (SR){ engine = makeWebSpeech(SR); label = 'Google'; }
-    }
-    if (engine){
+  function init(){
+    load(); state.paras.forEach(refresh); applyFs(); applyTheme(); renderAll(); updateToggle(); loadBible();
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (SR){
+      engine = makeWebSpeech(SR);
       el.toggle.disabled = false;
-      engineLabel = label;
       setStatus('idle', 'Pronto');
-    }
-    else {
+    } else {
       setStatus('warn', 'Non disponibile');
-      notice(forceGoogle
-        ? 'Il riconoscimento vocale di Google non è disponibile in questo browser. Apri la pagina in Chrome.'
-        : 'Questo browser non offre la trascrizione vocale. Apri la pagina in Chrome.');
+      notice('Questo browser non offre la trascrizione vocale. Apri la pagina in Chrome.');
     }
   }
   init();
